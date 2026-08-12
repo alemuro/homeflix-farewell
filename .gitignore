@@ -1,0 +1,6 @@
+# Build artifacts
+/farewell
+*.test
+
+# Local env
+.env

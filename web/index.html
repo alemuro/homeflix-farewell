@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Comiat · Homeflix</title>
+  <meta name="description" content="Les obres que estan a punt de desaparèixer de la biblioteca Homeflix.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2315120d'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23e8b45a' stroke-width='3'/%3E%3Cpath d='M25 40V24l14 8z' fill='%23e8b45a'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,400;1,9..144,500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <header class="hero">
+    <p class="eyebrow">homeflix · últimes projeccions</p>
+    <h1 class="title">Comiat</h1>
+    <p class="sub">Obres que estan a punt de desaparèixer de la teva biblioteca.</p>
+    <div class="summary" id="summary" role="status"></div>
+    <div class="hero-foot">
+      <span class="updated" id="updated"></span>
+      <button class="refresh" id="refresh" type="button" aria-label="Actualitza la llista">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        Actualitza
+      </button>
+    </div>
+  </header>
+
+  <main id="app" class="app">
+    <div class="skeleton" aria-hidden="true">
+      <div class="skeleton-row"><div class="skeleton-bar"></div><div class="skeleton-track"></div></div>
+      <div class="skeleton-row"><div class="skeleton-bar"></div><div class="skeleton-track"></div></div>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <p>Fet amb <span class="heart">♥</span> per al racó de casa · les dades venen de Maintainerr</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

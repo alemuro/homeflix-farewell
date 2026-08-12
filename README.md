@@ -1,0 +1,86 @@
+# Homeflix Farewell · Comiat
+
+Web minimalista que mostra quines pel·lícules i sèries estan a punt de desaparèixer de la
+biblioteca de Plex. Les dades surten de les col·leccions de [Maintainerr](https://maintainerr.immaleix.casa)
+que tenen una acció de borrat: l'app calcula la data d'eliminació de cada obra
+(`addDate` de l'ítem + `deleteAfterDays` de la col·lecció) i l'agrupa per dia, amb
+labels naturals en català ("Avui", "Demà", "D'aqui 3 dies", "D'aqui una setmana"...).
+
+Clic a un pòster → s'obre el deep link directe al títol a Plex.
+
+## Stack
+
+- **Go** (només llibreria estàndard: `net/http`, `embed`, `time/tzdata`) → un únic binari estàtic.
+- Frontend vanilla (HTML/CSS/JS) incrustat al binari.
+- Imatge Docker final: **~10 MB** (`scratch`).
+
+## Estructura
+
+```
+.
+├── main.go          # servidor HTTP, configuració (env), embeds del frontend
+├── maintainerr.go   # client de l'API de Maintainerr + models
+├── farewell.go      # agregació, agrupació per dia, labels en català
+├── web/             # frontend (index.html, style.css, app.js)
+└── Dockerfile       # multi-stage golang:alpine → scratch
+```
+
+## Endpoints
+
+| Ruta | Descripció |
+|---|---|
+| `/` | Frontend (pàgina "Comiat") |
+| `/api/farewell` | JSON amb les obres agrupades per dia d'eliminació |
+| `/health` | Healthcheck (liveness/readiness) |
+
+### `/api/farewell` (exemple)
+
+```json
+{
+  "generatedAt": "2026-08-12T22:46:27+02:00",
+  "total": 20,
+  "plexBase": "https://plex.immaleix.casa/web/index.html#!/server/<id>/details?key=",
+  "groups": [
+    {
+      "date": "2026-08-19",
+      "label": "D'aqui una setmana",
+      "dateLabel": "19 d'agost",
+      "items": [
+        { "key": "29014", "title": "Black Mirror", "subtitle": "Temporada 6",
+          "type": "season", "poster": "https://image.tmdb.org/...", "plexUrl": "..." }
+      ]
+    }
+  ]
+}
+```
+
+## Configuració (env)
+
+| Variable | Defecte | Descripció |
+|---|---|---|
+| `MAINTAINTERR_URL` | `https://maintainerr.immaleix.casa` | Base URL de l'API |
+| `MAINTAINTERR_API_KEY` | — | Opcional, s'envia com a `x-api-key` si es defineix |
+| `PLEX_BASE_URL` | `https://plex.immaleix.casa` | Base URL de la web de Plex |
+| `PLEX_MACHINE_ID` | — | Opcional; si no es defineix, es resol via `/api/settings/plex/devices/servers` |
+| `PORT` | `3000` | Port HTTP |
+| `CACHE_TTL_SECONDS` | `60` | TTL de la cache in-memory |
+
+## Build & run
+
+```bash
+docker build -t homeflix-farewell .
+docker run --rm -p 3000:3000 homeflix-farewell
+```
+
+## Desplegament
+
+L'app es desplega al homelab (K8s + ArgoCD) des de `argocd-homelab`
+(`applications/homeflix/apps/farewell.yaml`) com a `farewell.immaleix.casa`.
+
+### Regles de negoci (importants)
+
+- Només es tenen en compte les col·leccions **actives** amb **acció de borrat**
+  (`ServarrAction` 0/1/2/5: DELETE, UNMONITOR_DELETE_ALL, UNMONITOR_DELETE_EXISTING,
+  DELETE_SHOW_IF_EMPTY) i amb `deleteAfterDays > 0`.
+- La data d'eliminació = `media.addDate` + `collection.deleteAfterDays` (Europe/Madrid).
+- Els ítems duplicats entre col·leccions es dedupeixen pel primer (el que s'elimini abans).
