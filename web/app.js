@@ -6,6 +6,8 @@
   const summary = document.getElementById("summary");
   const updated = document.getElementById("updated");
   const refreshBtn = document.getElementById("refresh");
+  const logoutBtn = document.getElementById("logout");
+  const loginOverlay = document.getElementById("loginOverlay");
 
   const REFRESH_MS = 5 * 60 * 1000; // auto-refresh every 5 min
 
@@ -15,7 +17,12 @@
     return d.innerHTML;
   }
 
-  function posterMarkup(item, idx) {
+  function showLogin() {
+    loginOverlay.classList.remove("hidden");
+    app.classList.add("blurred");
+  }
+
+  function posterMarkup(item) {
     if (item.poster) {
       return `<img src="${esc(item.poster)}" alt="" loading="lazy" decoding="async">`;
     }
@@ -23,12 +30,11 @@
     return `<div class="poster-placeholder">${esc(initial)}</div>`;
   }
 
-  function cardMarkup(item, idx) {
+  function cardMarkup(item) {
     return `
-      <a class="card" href="${esc(item.plexUrl || "#")}" target="_blank" rel="noopener"
-         style="animation-delay:${Math.min(idx * 45, 500)}ms" data-idx="${idx}">
+      <a class="card" href="${esc(item.plexUrl || "#")}" target="_blank" rel="noopener">
         <div class="poster">
-          ${posterMarkup(item, idx)}
+          ${posterMarkup(item)}
           <span class="card-hint">Obrir a Plex</span>
         </div>
         <h3 class="card-title">${esc(item.title)}</h3>
@@ -77,6 +83,10 @@
     refreshBtn.disabled = true;
     try {
       const res = await fetch("/api/farewell", { cache: "no-store" });
+      if (res.status === 401) {
+        showLogin();
+        return;
+      }
       if (!res.ok) throw new Error("HTTP " + res.status);
       state.data = await res.json();
       state.error = null;
@@ -92,8 +102,30 @@
     refreshBtn.disabled = false;
   }
 
-  const state = { data: null, error: null };
+  // Check session state on load and wire logout.
+  async function init() {
+    try {
+      const res = await fetch("/me", { cache: "no-store" });
+      if (res.status === 401) {
+        showLogin();
+        return;
+      }
+      const me = await res.json();
+      if (me.loggedIn) {
+        logoutBtn.classList.remove("hidden");
+      }
+    } catch (e) {
+      /* network hiccup — the board load will surface it */
+    }
+    load();
+  }
+
+  logoutBtn.addEventListener("click", () => {
+    fetch("/logout", { method: "POST" }).then(() => {
+      location.reload();
+    });
+  });
   refreshBtn.addEventListener("click", load);
   setInterval(load, REFRESH_MS);
-  load();
+  init();
 })();

@@ -50,6 +50,7 @@ type mediaData struct {
 
 type plexServer struct {
 	ClientIdentifier string   `json:"clientIdentifier"`
+	AccessToken      string   `json:"accessToken"`
 	Provides         []string `json:"provides"`
 	Owned            bool     `json:"owned"`
 }
@@ -61,7 +62,9 @@ type maintainerrClient struct {
 	http *http.Client
 
 	machineMu sync.Mutex
+	servers   []plexServer
 	machineID string
+	ownerToken string
 }
 
 func newMaintainerrClient(cfg Config) *maintainerrClient {
@@ -125,32 +128,76 @@ func (c *maintainerrClient) collectionMedia(ctx context.Context, collectionID in
 	return items, nil
 }
 
-// plexMachineID resolves the Plex server identifier used for deep links,
-// cached after the first successful lookup.
+// plexServers fetches (and caches) the Plex servers known to Maintainerr,
+// extracting the owned server's machine id and access token.
+func (c *maintainerrClient) plexServers(ctx context.Context) ([]plexServer, error) {
+	c.machineMu.Lock()
+	defer c.machineMu.Unlock()
+	if c.servers != nil {
+		return c.servers, nil
+	}
+	var servers []plexServer
+	if err := c.get(ctx, "/api/settings/plex/devices/servers", &servers); err != nil {
+		return nil, err
+	}
+	c.servers = servers
+	for _, s := range servers {
+		if !s.Owned {
+			continue
+		}
+		if c.machineID == "" && s.ClientIdentifier != "" {
+			c.machineID = s.ClientIdentifier
+		}
+		if c.ownerToken == "" && s.AccessToken != "" {
+			c.ownerToken = s.AccessToken
+		}
+	}
+	return servers, nil
+}
+
+// plexMachineID resolves the Plex server identifier used for deep links.
 func (c *maintainerrClient) plexMachineID(ctx context.Context) (string, error) {
 	if c.cfg.PlexMachineID != "" {
 		return c.cfg.PlexMachineID, nil
 	}
 	c.machineMu.Lock()
-	defer c.machineMu.Unlock()
 	if c.machineID != "" {
-		return c.machineID, nil
+		id := c.machineID
+		c.machineMu.Unlock()
+		return id, nil
 	}
-	var servers []plexServer
-	if err := c.get(ctx, "/api/settings/plex/devices/servers", &servers); err != nil {
+	c.machineMu.Unlock()
+	if _, err := c.plexServers(ctx); err != nil {
 		return "", err
 	}
-	for _, s := range servers {
-		if !s.Owned {
-			continue
-		}
-		for _, p := range s.Provides {
-			if p == "server" {
-				c.machineID = s.ClientIdentifier
-				log.Printf("plex machine id resolved: %s", s.ClientIdentifier)
-				return c.machineID, nil
-			}
-		}
+	c.machineMu.Lock()
+	id := c.machineID
+	c.machineMu.Unlock()
+	if id == "" {
+		return "", fmt.Errorf("no owned Plex server found in Maintainerr settings")
 	}
-	return "", fmt.Errorf("no owned Plex server found in Maintainerr settings")
+	log.Printf("plex machine id resolved: %s", id)
+	return id, nil
+}
+
+// plexOwnerToken returns the owner Plex server access token, used to list
+// the Plex home users for access control.
+func (c *maintainerrClient) plexOwnerToken(ctx context.Context) (string, error) {
+	c.machineMu.Lock()
+	if c.ownerToken != "" {
+		t := c.ownerToken
+		c.machineMu.Unlock()
+		return t, nil
+	}
+	c.machineMu.Unlock()
+	if _, err := c.plexServers(ctx); err != nil {
+		return "", err
+	}
+	c.machineMu.Lock()
+	t := c.ownerToken
+	c.machineMu.Unlock()
+	if t == "" {
+		return "", fmt.Errorf("no Plex access token found in Maintainerr settings")
+	}
+	return t, nil
 }

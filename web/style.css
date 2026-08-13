@@ -364,3 +364,68 @@ body {
   .card, .card img { transition: none; }
   .hero, .title, .sub, .summary, .hero-foot, .day { animation-duration: 0.01s; }
 }
+
+/* ---------- login ---------- */
+
+.login-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(90% 80% at 50% 20%, rgba(30, 26, 19, 0.55), rgba(10, 8, 5, 0.88));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.login-card {
+  text-align: center;
+  max-width: 420px;
+  padding: 44px 36px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(30, 26, 19, 0.92), rgba(22, 19, 13, 0.92));
+  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.9);
+  animation: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.login-title {
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: clamp(42px, 9vw, 64px);
+  line-height: 1;
+  margin: 12px 0 8px;
+}
+
+.login-sub {
+  color: var(--ink-dim);
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+.plex-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 26px;
+  background: var(--amber);
+  color: #17130b;
+  font: 600 13px/1 var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  border: 0;
+  border-radius: 999px;
+  padding: 14px 26px;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+.plex-btn:hover { background: var(--amber-hot); transform: translateY(-2px); }
+.plex-btn svg { width: 18px; height: 18px; }
+
+.app.blurred .skeleton,
+.app.blurred .day { filter: blur(2px); }
+
+.logout { margin-left: 2px; }
+.hidden { display: none !important; }
