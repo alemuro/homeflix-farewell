@@ -35,10 +35,12 @@
       <p class="eyebrow">homeflix · accés</p>
       <h2 class="login-title">Comiat</h2>
       <p class="login-sub">Entra amb el teu compte de Plex per veure què desapareix de la biblioteca.</p>
-      <a class="plex-btn" href="/login">
+      <button class="plex-btn" id="loginBtn" type="button">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm5.4 10.3l-6.2 3.6c-.6.4-1.4 0-1.4-.7V8.8c0-.7.8-1.1 1.4-.7l6.2 3.6c.5.4.5 1.2 0 1.6z"/></svg>
-        Continua amb Plex
-      </a>
+        <span class="plex-btn-label">Continua amb Plex</span>
+      </button>
+      <div class="spinner hidden" id="loginSpinner" aria-hidden="true"></div>
+      <p class="login-status" id="loginStatus"></p>
     </div>
   </div>
 

@@ -86,6 +86,7 @@ func main() {
 	mux.Handle("/", http.FileServer(http.FS(webSub)))
 	mux.HandleFunc("/me", a.handleMe)
 	mux.HandleFunc("/login", a.handleLogin)
+	mux.HandleFunc("/login/start", a.handleLoginStart)
 	mux.HandleFunc("/login/status", a.handleLoginStatus)
 	mux.HandleFunc("/logout", a.handleLogout)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {

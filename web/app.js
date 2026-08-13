@@ -8,8 +8,13 @@
   const refreshBtn = document.getElementById("refresh");
   const logoutBtn = document.getElementById("logout");
   const loginOverlay = document.getElementById("loginOverlay");
+  const loginBtn = document.getElementById("loginBtn");
+  const loginSpinner = document.getElementById("loginSpinner");
+  const loginStatus = document.getElementById("loginStatus");
 
   const REFRESH_MS = 5 * 60 * 1000; // auto-refresh every 5 min
+  const LOGIN_POLL_MS = 2000;
+  const LOGIN_TIMEOUT_MS = 2 * 60 * 1000;
 
   function esc(s) {
     const d = document.createElement("div");
@@ -17,9 +22,86 @@
     return d.innerHTML;
   }
 
+  function setLoginStatus(msg, isErr) {
+    loginStatus.textContent = msg || "";
+    loginStatus.classList.toggle("err", !!isErr);
+  }
+
+  function setLoginBusy(busy) {
+    loginSpinner.classList.toggle("hidden", !busy);
+    loginBtn.disabled = busy;
+    loginBtn.classList.toggle("hidden", busy);
+  }
+
   function showLogin() {
     loginOverlay.classList.remove("hidden");
     app.classList.add("blurred");
+  }
+
+  // Seerr-style login: open the Plex auth page in a popup and poll
+  // /login/status from this page (which stays open), so the flow completes
+  // even if the popup is closed or blocked.
+  async function startPlexLogin() {
+    setLoginBusy(true);
+    setLoginStatus("Preparant la connexió amb Plex...");
+    try {
+      const res = await fetch("/login/start", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const { state, authUrl } = await res.json();
+      const popup = window.open(authUrl, "plexAuth", "width=500,height=680,popup=yes");
+      setLoginStatus(
+        "Obre la finestra de Plex i autoritza l'accés. Esperant..."
+      );
+      pollLoginStatus(state, popup);
+    } catch (e) {
+      setLoginBusy(false);
+      setLoginStatus("No s'ha pogut iniciar el login. Torna-ho a provar.", true);
+    }
+  }
+
+  function pollLoginStatus(state, popup) {
+    let finished = false;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch("/login/status?state=" + encodeURIComponent(state), {
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (data.status === "ok") {
+          finished = true;
+          clearInterval(timer);
+          if (popup && !popup.closed) popup.close();
+          location.reload();
+        } else if (data.status === "denied") {
+          finished = true;
+          clearInterval(timer);
+          setLoginBusy(false);
+          setLoginStatus("El teu usuari de Plex no té accés a aquesta biblioteca.", true);
+        } else if (data.status === "expired") {
+          finished = true;
+          clearInterval(timer);
+          setLoginBusy(false);
+          setLoginStatus("La petició ha caducat. Torna-ho a provar.", true);
+        } else if (data.status === "error") {
+          finished = true;
+          clearInterval(timer);
+          setLoginBusy(false);
+          setLoginStatus("Error en connectar amb Plex. Torna-ho a provar.", true);
+        }
+      } catch (e) {
+        /* network hiccup — keep polling */
+      }
+    }, LOGIN_POLL_MS);
+    setTimeout(() => {
+      if (!finished) {
+        clearInterval(timer);
+        setLoginBusy(false);
+        setLoginStatus(
+          "S'ha esgotat el temps. Si la finestra de Plex s'ha tancat, torna-ho a provar.",
+          true
+        );
+      }
+    }, LOGIN_TIMEOUT_MS);
   }
 
   function posterMarkup(item) {
@@ -125,6 +207,7 @@
       location.reload();
     });
   });
+  loginBtn.addEventListener("click", startPlexLogin);
   refreshBtn.addEventListener("click", load);
   setInterval(load, REFRESH_MS);
   init();

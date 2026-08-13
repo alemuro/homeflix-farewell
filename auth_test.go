@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -133,31 +134,40 @@ func TestLogoutClearsCookie(t *testing.T) {
 }
 
 // TestLoginFlowPending exercises the real PIN flow up to the point where a
-// human must approve: /login creates a pin on plex.tv and /login/status
-// reports "pending" (needs network).
+// human must approve: /login/start creates a pin on plex.tv and returns the
+// state + auth URL; /login/status then reports "pending" (needs network).
 func TestLoginFlowPending(t *testing.T) {
 	a := testAuth(t)
+
+	// /login now just redirects to the app root (no standalone login page).
 	req := httptest.NewRequest(http.MethodGet, "/login", nil)
 	rec := httptest.NewRecorder()
 	a.handleLogin(rec, req)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+		t.Fatalf("login redirect: got %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// /login/start returns JSON with state + authUrl.
+	req = httptest.NewRequest(http.MethodGet, "/login/start", nil)
+	rec = httptest.NewRecorder()
+	a.handleLoginStart(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("login: got %d (%s)", rec.Code, rec.Body.String())
+		t.Fatalf("login/start: got %d (%s)", rec.Code, rec.Body.String())
 	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "app.plex.tv/auth") {
-		t.Fatal("login page missing plex auth url")
+	var start struct {
+		State   string `json:"state"`
+		AuthURL string `json:"authUrl"`
 	}
-	state := ""
-	for _, line := range strings.Split(body, "\n") {
-		if i := strings.Index(line, `state = "`); i >= 0 {
-			state = line[i+len(`state = "`) : i+len(`state = "`)+32]
-			break
-		}
+	if err := json.Unmarshal(rec.Body.Bytes(), &start); err != nil {
+		t.Fatalf("login/start json: %v (%s)", err, rec.Body.String())
 	}
-	if state == "" {
-		t.Fatal("no state found in login page")
+	if len(start.State) != 32 {
+		t.Fatalf("unexpected state: %q", start.State)
 	}
-	req2 := httptest.NewRequest(http.MethodGet, "/login/status?state="+state, nil)
+	if !strings.Contains(start.AuthURL, "app.plex.tv/auth") || !strings.Contains(start.AuthURL, "homeflix-farewell") {
+		t.Fatalf("auth url malformed: %q", start.AuthURL)
+	}
+	req2 := httptest.NewRequest(http.MethodGet, "/login/status?state="+start.State, nil)
 	rec2 := httptest.NewRecorder()
 	a.handleLoginStatus(rec2, req2)
 	if !strings.Contains(rec2.Body.String(), `"status":"pending"`) &&

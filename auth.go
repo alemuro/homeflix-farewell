@@ -316,29 +316,42 @@ func (a *auth) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"loggedIn": true, "username": s.Username})
 }
 
-func (a *auth) handleLogin(w http.ResponseWriter, r *http.Request) {
-	p, err := a.plex.createPin(r.Context())
+// startAuth creates a Plex PIN, stores a pending state and builds the
+// authorization URL. Shared by the JSON and redirect entry points.
+func (a *auth) startAuth(ctx context.Context) (state, authURL string, err error) {
+	p, err := a.plex.createPin(ctx)
 	if err != nil {
-		http.Error(w, "no es pot iniciar el login amb Plex: "+err.Error(), http.StatusBadGateway)
-		return
+		return "", "", err
 	}
-	state, err := randomToken(16)
+	state, err = randomToken(16)
 	if err != nil {
-		http.Error(w, "error intern", http.StatusInternalServerError)
-		return
+		return "", "", err
 	}
 	a.pinsMu.Lock()
 	a.pins[state] = pendingPin{pinID: p.ID, created: time.Now()}
 	a.pinsMu.Unlock()
 
-	authURL := fmt.Sprintf("%s#?clientID=%s&code=%s&context[device][product]=%s&context[device][device]=Web",
+	authURL = fmt.Sprintf("%s#?clientID=%s&code=%s&context[device][product]=%s&context[device][device]=Web",
 		plexAuthURL, a.plex.clientID, p.Code, "Homeflix%20Farewell")
+	return state, authURL, nil
+}
 
-	page := strings.ReplaceAll(loginPage, "{{STATE}}", state)
-	page = strings.ReplaceAll(page, "{{AUTH_URL}}", authURL)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write([]byte(page))
+// handleLogin redirects to the app root: the login UI lives on the main
+// page (popup flow), there is no separate login screen anymore.
+func (a *auth) handleLogin(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// handleLoginStart returns the state + Plex authorization URL as JSON so
+// the frontend can open the Plex auth page in a popup (Seerr-style) while
+// polling /login/status from the page that stays open.
+func (a *auth) handleLoginStart(w http.ResponseWriter, r *http.Request) {
+	state, authURL, err := a.startAuth(r.Context())
+	if err != nil {
+		http.Error(w, "no es pot iniciar el login amb Plex: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"state": state, "authUrl": authURL})
 }
 
 func (a *auth) handleLoginStatus(w http.ResponseWriter, r *http.Request) {
@@ -452,93 +465,3 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
-
-// loginPage is served at GET /login; it redirects to Plex and polls
-// /login/status until the server completes the session.
-var loginPage = `<!DOCTYPE html>
-<html lang="ca">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Accedeix · Comiat</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2315120d'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23e8b45a' stroke-width='3'/%3E%3Cpath d='M25 40V24l14 8z' fill='%23e8b45a'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,400&display=swap" rel="stylesheet">
-<style>
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body {
-  background: #12100b; color: #f0e9db; font-family: "Archivo", sans-serif;
-  min-height: 100vh; display: grid; place-items: center; padding: 24px;
-}
-.card { text-align: center; max-width: 420px; animation: rise .7s cubic-bezier(.22,1,.36,1) both; }
-.eyebrow { font-size: 11px; letter-spacing: .42em; text-transform: uppercase; color: #e8b45a; }
-h1 { font-family: "Fraunces", serif; font-weight: 600; font-size: clamp(48px, 12vw, 84px); margin: 14px 0 6px; }
-.sub { color: #b7ac97; font-size: 15px; line-height: 1.6; }
-.plex-btn {
-  display: inline-flex; align-items: center; gap: 10px; margin-top: 28px;
-  background: #e8b45a; color: #17130b; font: 600 13px/1 "Archivo", sans-serif;
-  letter-spacing: .12em; text-transform: uppercase; border: 0; border-radius: 999px;
-  padding: 14px 26px; cursor: pointer; text-decoration: none;
-  transition: background .2s ease, transform .2s ease;
-}
-.plex-btn:hover { background: #f2c87c; transform: translateY(-2px); }
-.plex-btn svg { width: 18px; height: 18px; }
-.spinner {
-  width: 26px; height: 26px; margin: 30px auto 12px; border-radius: 50%;
-  border: 3px solid rgba(232,180,90,.25); border-top-color: #e8b45a;
-  animation: spin .8s linear infinite;
-}
-.status { color: #7d735f; font-size: 13px; margin-top: 10px; min-height: 20px; }
-.status.err { color: #e0704f; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
-.hidden { display: none; }
-</style>
-</head>
-<body>
-<div class="card">
-  <p class="eyebrow">homeflix · accés</p>
-  <h1>Comiat</h1>
-  <p class="sub">Entra amb el teu compte de Plex per veure què desapareix de la biblioteca.</p>
-  <a class="plex-btn" href="{{AUTH_URL}}">
-    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm5.4 10.3l-6.2 3.6c-.6.4-1.4 0-1.4-.7V8.8c0-.7.8-1.1 1.4-.7l6.2 3.6c.5.4.5 1.2 0 1.6z"/></svg>
-    Continua amb Plex
-  </a>
-  <div class="spinner hidden" id="spinner"></div>
-  <p class="status" id="status"></p>
-</div>
-<script>
-const state = "{{STATE}}";
-const authUrl = "{{AUTH_URL}}";
-const statusEl = document.getElementById("status");
-const spinner = document.getElementById("spinner");
-// If the URL already carries the # token from Plex's return, start polling immediately.
-function start() {
-  spinner.classList.remove("hidden");
-  statusEl.textContent = "Esperant l'autorització a Plex...";
-  const timer = setInterval(async () => {
-    try {
-      const res = await fetch("/login/status?state=" + encodeURIComponent(state), { cache: "no-store" });
-      const data = await res.json();
-      if (data.status === "ok") { clearInterval(timer); location.href = "/"; }
-      else if (data.status === "denied") {
-        clearInterval(timer); spinner.classList.add("hidden");
-        statusEl.textContent = "El teu usuari de Plex no té accés a aquesta biblioteca.";
-        statusEl.classList.add("err");
-      } else if (data.status === "expired") {
-        clearInterval(timer); spinner.classList.add("hidden");
-        statusEl.textContent = "La petició ha caducat. Torna-ho a provar.";
-        statusEl.classList.add("err");
-      } else if (data.status === "error") {
-        clearInterval(timer); spinner.classList.add("hidden");
-        statusEl.textContent = "Error en connectar amb Plex. Torna-ho a provar.";
-        statusEl.classList.add("err");
-      }
-    } catch (e) { /* keep polling */ }
-  }, 2000);
-}
-window.addEventListener("load", start);
-</script>
-</body>
-</html>`
