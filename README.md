@@ -73,10 +73,13 @@ Clic a un pòster → s'obre el deep link directe al títol a Plex.
 ## Autenticació (Plex OAuth)
 
 Amb `AUTH=plex`, la web demana login amb el compte de Plex (flux PIN d'OAuth,
-el mateix que fa servir Seerr/Overseerr). Només els usuaris del teu
-**Plex home / amics** (consultats via `GET plex.tv/api/v2/home/users` amb el
-token de l'owner) poden entrar; la llista es cacheja 1 hora. Un cop dins,
-apareix a dalt a la dreta el chip amb l'avatar i el nom d'usuari.
+el mateix que fa servir Seerr/Overseerr). Poden entrar:
+- els usuaris del teu **Plex home**, i
+- els **amics** amb qui comparteixes biblioteques del servidor principal
+  (via `GET plex.tv/api/users`, filtrats pel machine id del servidor).
+
+La llista (home + amics) es cacheja 1 hora. Un cop dins, apareix a dalt a la
+dreta el chip amb l'avatar i el nom d'usuari.
 
 Amb `AUTH=none` (default) la web és pública: no hi ha login ni chip.
 

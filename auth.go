@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"net/http"
@@ -68,12 +69,26 @@ type plexUser struct {
 	Guest    bool   `json:"guest"`
 }
 
-func (c *plexClient) do(ctx context.Context, method, path, token string, body any, out any) error {
+// plexFriendsResponse is the account-level users XML from plex.tv /api/users.
+// Each friend carries the machineIdentifiers of the servers they can access.
+type plexFriendsResponse struct {
+	XMLName xml.Name `xml:"MediaContainer"`
+	Users   []struct {
+		ID       int    `xml:"id,attr"`
+		UUID     string `xml:"uuid,attr"`
+		Username string `xml:"username,attr"`
+		Servers  []struct {
+			MachineID string `xml:"machineIdentifier,attr"`
+		} `xml:"Server"`
+	} `xml:"User"`
+}
+
+func (c *plexClient) request(ctx context.Context, method, path, token string, body any) (*http.Request, error) {
 	var rd *strings.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		rd = strings.NewReader(string(b))
 	} else {
@@ -81,9 +96,8 @@ func (c *plexClient) do(ctx context.Context, method, path, token string, body an
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.baseURL()+path, rd)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	req.Header.Set("Accept", "application/json")
 	req.Header.Set("X-Plex-Client-Identifier", c.clientID)
 	req.Header.Set("X-Plex-Product", c.product)
 	req.Header.Set("X-Plex-Version", c.version)
@@ -94,6 +108,15 @@ func (c *plexClient) do(ctx context.Context, method, path, token string, body an
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	return req, nil
+}
+
+func (c *plexClient) do(ctx context.Context, method, path, token string, body any, out any) error {
+	req, err := c.request(ctx, method, path, token, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("plex %s: %w", path, err)
@@ -106,6 +129,27 @@ func (c *plexClient) do(ctx context.Context, method, path, token string, body an
 		return nil
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// doXML is like do but for plex.tv endpoints that answer XML (e.g. /api/users).
+func (c *plexClient) doXML(ctx context.Context, method, path, token string, out any) error {
+	req, err := c.request(ctx, method, path, token, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/xml")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("plex %s: %w", path, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return fmt.Errorf("plex %s: status %d", path, resp.StatusCode)
+	}
+	if out == nil {
+		return nil
+	}
+	return xml.NewDecoder(resp.Body).Decode(out)
 }
 
 // baseURL returns the plex.tv base URL (defaulting to the real one), so
@@ -165,6 +209,10 @@ type auth struct {
 	homeUsers []plexUser
 	homeAt    time.Time
 	homeErrAt time.Time
+
+	friends     []plexUser
+	friendsAt   time.Time
+	friendErrAt time.Time
 
 	pinsMu sync.Mutex
 	pins   map[string]pendingPin
@@ -310,15 +358,100 @@ func (a *auth) markHomeErr() {
 	a.mu.Unlock()
 }
 
-func (a *auth) isAllowed(ctx context.Context, username, uuid string) (bool, error) {
-	users, err := a.homeUsersList(ctx)
-	if err != nil {
-		return false, err
+// serverMachineID resolves the owned Plex server identifier (config override
+// or via Maintainerr), used to filter which friends can access our server.
+func (a *auth) serverMachineID(ctx context.Context) (string, error) {
+	if a.cfg.maintainerr != nil {
+		return a.cfg.maintainerr.plexMachineID(ctx)
 	}
-	for _, u := range users {
-		if strings.EqualFold(u.Username, username) || (uuid != "" && u.UUID == uuid) {
-			return true, nil
+	if a.cfg.PlexMachineID != "" {
+		return a.cfg.PlexMachineID, nil
+	}
+	return "", errors.New("no Plex machine id available")
+}
+
+// friendsList returns the owner's plex.tv friends (users with shared
+// libraries) that can access our server, cached for homeUsersTTL with
+// stale-while-revalidate. plex.tv /api/v2/friends is deprecated (410), so we
+// use the account-level /api/users XML, the same data Overseerr consumes.
+// If the server machine id cannot be resolved, every account friend is
+// allowed (degraded but permissive).
+func (a *auth) friendsList(ctx context.Context) ([]plexUser, error) {
+	a.mu.Lock()
+	have := !a.friendsAt.IsZero()
+	fresh := have && time.Since(a.friendsAt) < homeUsersTTL
+	recentFail := !a.friendErrAt.IsZero() && time.Since(a.friendErrAt) < homeRetryWait
+	friends := a.friends
+	a.mu.Unlock()
+	if fresh || (have && recentFail) {
+		return friends, nil
+	}
+	owner, err := a.ownerTokenValue(ctx)
+	if err != nil {
+		a.markFriendErr()
+		if have {
+			return friends, nil
 		}
+		return nil, err
+	}
+	var resp plexFriendsResponse
+	if err := a.plex.doXML(ctx, http.MethodGet, "/api/users", owner, &resp); err != nil {
+		a.markFriendErr()
+		if have {
+			return friends, nil
+		}
+		return nil, err
+	}
+	allowed := make([]plexUser, 0, len(resp.Users))
+	mid, midErr := a.serverMachineID(ctx)
+	for _, u := range resp.Users {
+		if midErr != nil || mid == "" {
+			allowed = append(allowed, plexUser{ID: u.ID, UUID: u.UUID, Username: u.Username})
+			continue
+		}
+		for _, s := range u.Servers {
+			if s.MachineID == mid {
+				allowed = append(allowed, plexUser{ID: u.ID, UUID: u.UUID, Username: u.Username})
+				break
+			}
+		}
+	}
+	a.mu.Lock()
+	a.friends = allowed
+	a.friendsAt = time.Now()
+	a.friendErrAt = time.Time{}
+	friends = allowed
+	a.mu.Unlock()
+	return friends, nil
+}
+
+func (a *auth) markFriendErr() {
+	a.mu.Lock()
+	a.friendErrAt = time.Now()
+	a.mu.Unlock()
+}
+
+// isAllowed reports whether the user belongs to the owner's Plex home OR is a
+// friend with access to our server (shared libraries).
+func (a *auth) isAllowed(ctx context.Context, username, uuid string) (bool, error) {
+	inList := func(users []plexUser) bool {
+		for _, u := range users {
+			if strings.EqualFold(u.Username, username) || (uuid != "" && u.UUID == uuid) {
+				return true
+			}
+		}
+		return false
+	}
+	home, herr := a.homeUsersList(ctx)
+	friends, ferr := a.friendsList(ctx)
+	if herr != nil && ferr != nil {
+		return false, herr
+	}
+	if herr == nil && inList(home) {
+		return true, nil
+	}
+	if ferr == nil && inList(friends) {
+		return true, nil
 	}
 	return false, nil
 }
