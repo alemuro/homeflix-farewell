@@ -38,20 +38,36 @@
     app.classList.add("blurred");
   }
 
-  // Seerr-style login: open the Plex auth page in a popup and poll
-  // /login/status from this page (which stays open), so the flow completes
-  // even if the popup is closed or blocked.
-  async function startPlexLogin() {
+  // Seerr-style login. The popup MUST be opened synchronously inside the
+  // click handler (user gesture), otherwise the browser popup blocker
+  // rejects window.open once an await has run. The popup is then navigated
+  // to the Plex auth URL once /login/start returns, and this page keeps
+  // polling /login/status, so the flow completes even if the popup is
+  // closed or blocked (fallback link shown instead).
+  function onLoginClick() {
+    const popup = window.open("", "plexAuth", "width=500,height=680,popup=yes");
+    startPlexLogin(popup);
+  }
+
+  async function startPlexLogin(popup) {
     setLoginBusy(true);
     setLoginStatus("Preparant la connexió amb Plex...");
     try {
       const res = await fetch("/login/start", { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const { state, authUrl } = await res.json();
-      const popup = window.open(authUrl, "plexAuth", "width=500,height=680,popup=yes");
-      setLoginStatus(
-        "Obre la finestra de Plex i autoritza l'accés. Esperant..."
-      );
+      if (popup) {
+        popup.location.href = authUrl;
+        setLoginStatus("Obre la finestra de Plex i autoritza l'accés. Esperant...");
+      } else {
+        // Popup blocked: offer a manual link; the polling below still
+        // completes the login once the user authorizes.
+        loginStatus.innerHTML =
+          "El navegador ha bloquejat la finestra de Plex. " +
+          `<a class="login-link" href="${esc(authUrl)}" target="_blank" rel="noopener">Obre el login de Plex en una pestanya nova</a> ` +
+          "i autoritza-hi l'accés.";
+        loginStatus.classList.remove("err");
+      }
       pollLoginStatus(state, popup);
     } catch (e) {
       setLoginBusy(false);
@@ -207,7 +223,7 @@
       location.reload();
     });
   });
-  loginBtn.addEventListener("click", startPlexLogin);
+  loginBtn.addEventListener("click", onLoginClick);
   refreshBtn.addEventListener("click", load);
   setInterval(load, REFRESH_MS);
   init();
