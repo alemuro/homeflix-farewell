@@ -115,12 +115,32 @@ func (a *farewellApp) buildFarewell(ctx context.Context) (*FarewellResponse, err
 	}
 	byKey := map[string]*entry{}
 
+	// Fetch each collection's media in parallel: the maintainerr
+	// content endpoints can take ~30s each (they resolve full mediaData
+	// per item), so fetching them sequentially would be twice as slow.
+	type colResult struct {
+		col   collection
+		items []mediaItem
+		err   error
+	}
+	results := make(chan colResult, len(cols))
+	var wg sync.WaitGroup
 	for _, col := range cols {
-		items, err := a.client.collectionMedia(ctx, col.ID)
-		if err != nil {
-			return nil, fmt.Errorf("collection %d (%s): %w", col.ID, col.Title, err)
+		wg.Add(1)
+		go func(c collection) {
+			defer wg.Done()
+			items, err := a.client.collectionMedia(ctx, c.ID)
+			results <- colResult{col: c, items: items, err: err}
+		}(col)
+	}
+	wg.Wait()
+	close(results)
+
+	for res := range results {
+		if res.err != nil {
+			return nil, fmt.Errorf("collection %d (%s): %w", res.col.ID, res.col.Title, res.err)
 		}
-		for _, m := range items {
+		for _, m := range res.items {
 			if m.MediaData == nil {
 				continue
 			}
@@ -128,7 +148,7 @@ func (a *farewellApp) buildFarewell(ctx context.Context) (*FarewellResponse, err
 			if !ok {
 				continue
 			}
-			deletion := added.In(madrid).AddDate(0, 0, col.DeleteAfterDays)
+			deletion := added.In(madrid).AddDate(0, 0, res.col.DeleteAfterDays)
 			it := a.makeItem(m, deletion, plexBase)
 			if prev, seen := byKey[m.MediaServerID]; seen {
 				if deletion.Before(prev.deletionDate) {

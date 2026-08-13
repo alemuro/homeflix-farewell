@@ -52,6 +52,7 @@ type plexAccount struct {
 	ID       int    `json:"id"`
 	UUID     string `json:"uuid"`
 	Username string `json:"username"`
+	Thumb    string `json:"thumb"`
 }
 
 type homeUsersResponse struct {
@@ -142,6 +143,7 @@ type session struct {
 	Username string `json:"u"`
 	ID       int    `json:"i"`
 	Exp      int64  `json:"e"`
+	Thumb    string `json:"t"`
 }
 
 type auth struct {
@@ -170,6 +172,12 @@ func newAuth(cfg Config, secret []byte) *auth {
 		secret: secret,
 		pins:   map[string]pendingPin{},
 	}
+}
+
+// plexAuthEnabled reports whether login with Plex is required. With AUTH=none
+// (default) the board is public and no Plex session is checked.
+func (a *auth) plexAuthEnabled() bool {
+	return a.cfg.AuthMode == "plex"
 }
 
 func (a *auth) signSession(s session) (string, error) {
@@ -308,12 +316,16 @@ func (a *auth) isAllowed(ctx context.Context, username, uuid string) (bool, erro
 // --- handlers ---
 
 func (a *auth) handleMe(w http.ResponseWriter, r *http.Request) {
-	s, err := a.currentSession(r)
-	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"loggedIn": false})
+	if !a.plexAuthEnabled() {
+		writeJSON(w, http.StatusOK, map[string]any{"auth": "none", "loggedIn": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"loggedIn": true, "username": s.Username})
+	s, err := a.currentSession(r)
+	if err != nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"auth": "plex", "loggedIn": false})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"auth": "plex", "loggedIn": true, "username": s.Username, "avatar": s.Thumb})
 }
 
 // startAuth creates a Plex PIN, stores a pending state and builds the
@@ -401,7 +413,7 @@ func (a *auth) handleLoginStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "denied", "username": acct.Username})
 		return
 	}
-	s := session{Username: acct.Username, ID: acct.ID, Exp: time.Now().Add(sessionTTL).Unix()}
+	s := session{Username: acct.Username, ID: acct.ID, Exp: time.Now().Add(sessionTTL).Unix(), Thumb: acct.Thumb}
 	if err := a.setSessionCookie(w, s); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"status": "error"})
 		return
@@ -440,6 +452,10 @@ func (a *auth) currentSession(r *http.Request) (*session, error) {
 
 func (a *auth) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !a.plexAuthEnabled() {
+			next(w, r)
+			return
+		}
 		if _, err := a.currentSession(r); err != nil {
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})

@@ -7,6 +7,10 @@
   const updated = document.getElementById("updated");
   const refreshBtn = document.getElementById("refresh");
   const logoutBtn = document.getElementById("logout");
+  const userChip = document.getElementById("userChip");
+  const userAvatar = document.getElementById("userAvatar");
+  const userAvatarLetter = document.getElementById("userAvatarLetter");
+  const userName = document.getElementById("userName");
   const loginOverlay = document.getElementById("loginOverlay");
   const loginBtn = document.getElementById("loginBtn");
   const loginSpinner = document.getElementById("loginSpinner");
@@ -38,6 +42,25 @@
   function showLogin() {
     loginOverlay.classList.remove("hidden");
     app.classList.add("blurred");
+  }
+
+  // Renders the top-right user chip with the Plex avatar (falling back to
+  // the username initial) and the username, plus the logout button.
+  function renderUser(me) {
+    userName.textContent = me.username || "";
+    const initial = (me.username || "?").trim().charAt(0).toUpperCase();
+    userAvatarLetter.textContent = initial;
+    if (me.avatar) {
+      userAvatar.src = me.avatar;
+      userAvatar.onerror = () => {
+        userAvatar.classList.add("hidden");
+        userAvatarLetter.classList.remove("hidden");
+      };
+    } else {
+      userAvatar.classList.add("hidden");
+      userAvatarLetter.classList.remove("hidden");
+    }
+    userChip.classList.remove("hidden");
   }
 
   // Seerr-style login. The popup MUST be opened synchronously inside the
@@ -211,8 +234,9 @@
         return;
       }
       const me = await res.json();
-      if (me.loggedIn) {
-        logoutBtn.classList.remove("hidden");
+      // auth=none (public board): no login overlay, no user chip.
+      if (me.auth === "plex" && me.loggedIn) {
+        renderUser(me);
       }
     } catch (e) {
       /* network hiccup — the board load will surface it */
