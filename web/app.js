@@ -16,6 +16,8 @@
   const LOGIN_POLL_MS = 2000;
   const LOGIN_TIMEOUT_MS = 2 * 60 * 1000;
 
+  const state = { data: null, error: null };
+
   function esc(s) {
     const d = document.createElement("div");
     d.textContent = s == null ? "" : String(s);
