@@ -47,11 +47,16 @@ func loadConfig() Config {
 		CookieSecure:      getenv("COOKIE_SECURE", "true") != "false",
 		Port:              getenv("PORT", "3000"),
 		CacheTTL:          60 * time.Second,
-		HTTPTimeout:       15 * time.Second,
+		HTTPTimeout:       60 * time.Second, // maintainerr media-content endpoints can take ~30s
 	}
 	if v := os.Getenv("CACHE_TTL_SECONDS"); v != "" {
 		if d, err := time.ParseDuration(v + "s"); err == nil {
 			cfg.CacheTTL = d
+		}
+	}
+	if v := os.Getenv("HTTP_TIMEOUT_SECONDS"); v != "" {
+		if d, err := time.ParseDuration(v + "s"); err == nil {
+			cfg.HTTPTimeout = d
 		}
 	}
 	return cfg
