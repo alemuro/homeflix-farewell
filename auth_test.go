@@ -206,6 +206,84 @@ func TestLoginFlowPending(t *testing.T) {
 	}
 }
 
+// TestLoginFlowComplete exercises the whole PIN flow against a mock plex.tv:
+// /login/start creates a pin, /login/status completes it (user approved),
+// the session cookie carries the Plex thumb, and /me returns it as avatar.
+func TestLoginFlowComplete(t *testing.T) {
+	var sawUserToken, sawHomeToken string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v2/pins", func(w http.ResponseWriter, r *http.Request) {
+		// createPin: POST /api/v2/pins?strong=true -> pin without authToken.
+		writeJSON(w, http.StatusCreated, plexPin{ID: 123, Code: "CODE123"})
+	})
+	mux.HandleFunc("/api/v2/pins/", func(w http.ResponseWriter, r *http.Request) {
+		// pollPin: GET /api/v2/pins/{id} -> approved pin with authToken.
+		writeJSON(w, http.StatusOK, plexPin{ID: 123, Code: "CODE123", AuthToken: "PLEXTOKEN"})
+	})
+	mux.HandleFunc("/api/v2/user", func(w http.ResponseWriter, r *http.Request) {
+		sawUserToken = r.Header.Get("X-Plex-Token")
+		writeJSON(w, http.StatusOK, plexAccount{ID: 42, UUID: "u-42", Username: "alemuro", Thumb: "https://plex.tv/api/users/42/avatar"})
+	})
+	mux.HandleFunc("/api/v2/home/users", func(w http.ResponseWriter, r *http.Request) {
+		sawHomeToken = r.Header.Get("X-Plex-Token")
+		writeJSON(w, http.StatusOK, homeUsersResponse{Users: []plexUser{{ID: 42, UUID: "u-42", Username: "alemuro", Admin: true}}})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	cfg := Config{AuthMode: "plex", PlexOwnerToken: "OWNERTOKEN", CookieSecure: false}
+	a := newAuth(cfg, []byte("test-secret-123"))
+	a.plex.base = srv.URL
+
+	// 1. Start: creates the pin and returns state + auth URL.
+	req := httptest.NewRequest(http.MethodGet, "/login/start", nil)
+	rec := httptest.NewRecorder()
+	a.handleLoginStart(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login/start: got %d (%s)", rec.Code, rec.Body.String())
+	}
+	var start struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &start); err != nil || start.State == "" {
+		t.Fatalf("login/start: bad json %v (%s)", err, rec.Body.String())
+	}
+
+	// 2. Status: pin approved -> session cookie set with username.
+	req = httptest.NewRequest(http.MethodGet, "/login/status?state="+start.State, nil)
+	rec = httptest.NewRecorder()
+	a.handleLoginStatus(rec, req)
+	if !strings.Contains(rec.Body.String(), `"status":"ok"`) {
+		t.Fatalf("login/status: got %s", rec.Body.String())
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("login/status: expected session cookie, got %+v", cookies)
+	}
+
+	// 3. /me with the session cookie returns username + avatar.
+	req = httptest.NewRequest(http.MethodGet, "/me", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	a.handleMe(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/me: got %d (%s)", rec.Code, rec.Body.String())
+	}
+	for _, want := range []string{`"username":"alemuro"`, `"avatar":"https://plex.tv/api/users/42/avatar"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("/me: missing %s in %s", want, rec.Body.String())
+		}
+	}
+
+	// 4. Sanity: the right tokens were used on plex.tv.
+	if sawUserToken != "PLEXTOKEN" {
+		t.Fatalf("account call used token %q, want PLEXTOKEN", sawUserToken)
+	}
+	if sawHomeToken != "OWNERTOKEN" {
+		t.Fatalf("home users call used token %q, want OWNERTOKEN", sawHomeToken)
+	}
+}
+
 // TestIsAllowedReal checks access control against the REAL Plex home list,
 // resolving the owner token from Maintainerr (needs network).
 func TestIsAllowedReal(t *testing.T) {

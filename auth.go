@@ -37,6 +37,7 @@ const (
 
 type plexClient struct {
 	http     *http.Client
+	base     string // plex.tv base URL; overridable in tests
 	clientID string
 	product  string
 	version  string
@@ -78,7 +79,7 @@ func (c *plexClient) do(ctx context.Context, method, path, token string, body an
 	} else {
 		rd = strings.NewReader("")
 	}
-	req, err := http.NewRequestWithContext(ctx, method, plexTvBase+path, rd)
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL()+path, rd)
 	if err != nil {
 		return err
 	}
@@ -105,6 +106,15 @@ func (c *plexClient) do(ctx context.Context, method, path, token string, body an
 		return nil
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// baseURL returns the plex.tv base URL (defaulting to the real one), so
+// tests can point the client at a mock server.
+func (c *plexClient) baseURL() string {
+	if c.base != "" {
+		return c.base
+	}
+	return plexTvBase
 }
 
 func (c *plexClient) createPin(ctx context.Context) (*plexPin, error) {
