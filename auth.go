@@ -107,6 +107,12 @@ func (c *plexClient) do(ctx context.Context, method, path, token string, body an
 }
 
 func (c *plexClient) createPin(ctx context.Context) (*plexPin, error) {
+	// IMPORTANT: the X-Plex-Product header (sent by c.do on every request)
+	// is what the Plex authorization screen displays as the app name
+	// ("{source} would like to sign in to your Plex account"). If this
+	// header is missing when the PIN is created, pins/info returns
+	// source "0" and Plex shows a generic name. There is no public app
+	// registration API — this header IS the registration.
 	var p plexPin
 	if err := c.do(ctx, http.MethodPost, "/api/v2/pins?strong=true", "", nil, &p); err != nil {
 		return nil, err

@@ -83,6 +83,15 @@ poden entrar; la llista es cacheja 1 hora.
 - `GET /me` → estat de la sessió (per al frontend)
 - Tot menys `/health` i `/login*` requereix sessió; `/api/farewell` → `401`
 
+### Per què la pantalla d'autorització mostra "Homeflix Farewell"
+
+**No cal registrar l'app a Plex** (l'endpoint públic `POST /api/v2/applications`
+no existeix actualment). El nom que mostra la pantalla d'autorització ve de la
+capçalera **`X-Plex-Product` enviada quan es crea el PIN** (`POST /api/v2/pins`):
+`pins/info` la retorna com a `source` i el auth-form la renderitza com a
+"{source} would like to sign in to your Plex account". Si el PIN es crea sense
+aquesta capçalera, el nom queda com a "0" (genèric).
+
 ## Build & run
 
 ```bash
