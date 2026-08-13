@@ -21,9 +21,10 @@ func testAuth(t *testing.T) *auth {
 		HTTPTimeout:       15 * time.Second,
 	}
 	a := newAuth(cfg, []byte("test-secret-123"))
-	// Seed the home-users cache so unit tests need no network.
+	// Seed the home-users and friends caches so unit tests need no network.
 	a.homeUsers = []plexUser{{ID: 4402932, UUID: "afcf3bc3a7bd098a", Username: "alemuro", Admin: true}}
 	a.homeAt = time.Now()
+	a.friendsAt = time.Now() // empty friends list, cached
 	return a
 }
 
@@ -210,7 +211,7 @@ func TestLoginFlowPending(t *testing.T) {
 // /login/start creates a pin, /login/status completes it (user approved),
 // the session cookie carries the Plex thumb, and /me returns it as avatar.
 func TestLoginFlowComplete(t *testing.T) {
-	var sawUserToken, sawHomeToken string
+	var sawUserToken, sawHomeToken, sawFriendsToken string
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v2/pins", func(w http.ResponseWriter, r *http.Request) {
 		// createPin: POST /api/v2/pins?strong=true -> pin without authToken.
@@ -222,16 +223,32 @@ func TestLoginFlowComplete(t *testing.T) {
 	})
 	mux.HandleFunc("/api/v2/user", func(w http.ResponseWriter, r *http.Request) {
 		sawUserToken = r.Header.Get("X-Plex-Token")
-		writeJSON(w, http.StatusOK, plexAccount{ID: 42, UUID: "u-42", Username: "alemuro", Thumb: "https://plex.tv/api/users/42/avatar"})
+		// The login user is a friend (NOT in the Plex home).
+		writeJSON(w, http.StatusOK, plexAccount{ID: 549930873, UUID: "u-friend", Username: "cristinacastanyer", Thumb: "https://plex.tv/api/users/549930873/avatar"})
 	})
 	mux.HandleFunc("/api/v2/home/users", func(w http.ResponseWriter, r *http.Request) {
 		sawHomeToken = r.Header.Get("X-Plex-Token")
-		writeJSON(w, http.StatusOK, homeUsersResponse{Users: []plexUser{{ID: 42, UUID: "u-42", Username: "alemuro", Admin: true}}})
+		// Only the owner is in the Plex home; the login user is a friend.
+		writeJSON(w, http.StatusOK, homeUsersResponse{Users: []plexUser{{ID: 4402932, UUID: "u-owner", Username: "alemuro", Admin: true}}})
+	})
+	mux.HandleFunc("/api/users", func(w http.ResponseWriter, r *http.Request) {
+		sawFriendsToken = r.Header.Get("X-Plex-Token")
+		// Friends XML (plex.tv /api/users): friend1 has access to our server.
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer>
+  <User id="549930873" username="cristinacastanyer">
+    <Server machineIdentifier="MACHINE-1"/>
+  </User>
+  <User id="999" username="otheruser">
+    <Server machineIdentifier="OTHER-MACHINE"/>
+  </User>
+</MediaContainer>`))
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	cfg := Config{AuthMode: "plex", PlexOwnerToken: "OWNERTOKEN", CookieSecure: false}
+	cfg := Config{AuthMode: "plex", PlexOwnerToken: "OWNERTOKEN", PlexMachineID: "MACHINE-1", CookieSecure: false}
 	a := newAuth(cfg, []byte("test-secret-123"))
 	a.plex.base = srv.URL
 
@@ -269,7 +286,7 @@ func TestLoginFlowComplete(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/me: got %d (%s)", rec.Code, rec.Body.String())
 	}
-	for _, want := range []string{`"username":"alemuro"`, `"avatar":"https://plex.tv/api/users/42/avatar"`} {
+	for _, want := range []string{`"username":"cristinacastanyer"`, `"avatar":"https://plex.tv/api/users/549930873/avatar"`} {
 		if !strings.Contains(rec.Body.String(), want) {
 			t.Fatalf("/me: missing %s in %s", want, rec.Body.String())
 		}
@@ -281,6 +298,9 @@ func TestLoginFlowComplete(t *testing.T) {
 	}
 	if sawHomeToken != "OWNERTOKEN" {
 		t.Fatalf("home users call used token %q, want OWNERTOKEN", sawHomeToken)
+	}
+	if sawFriendsToken != "OWNERTOKEN" {
+		t.Fatalf("friends call used token %q, want OWNERTOKEN", sawFriendsToken)
 	}
 }
 
