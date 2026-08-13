@@ -17,17 +17,18 @@ var webFS embed.FS
 
 // Config holds runtime configuration, all overridable via environment.
 type Config struct {
-	MaintainerrURL     string
-	MaintainerrAPIKey  string
-	PlexBaseURL        string
-	PlexMachineID      string // optional override; resolved from Plex API when empty
-	PlexOAuthClientID  string
-	PlexOwnerToken     string // optional override; resolved from Maintainerr when empty
-	CookieSecure       bool
-	Port               string
-	CacheTTL           time.Duration
-	HTTPTimeout        time.Duration
-	maintainerr        *maintainerrClient
+	MaintainerrURL    string
+	MaintainerrAPIKey string
+	PlexBaseURL       string
+	PlexMachineID     string // optional override; resolved from Plex API when empty
+	PlexOAuthClientID string
+	PlexOwnerToken    string // optional override; resolved from Maintainerr when empty
+	AuthMode          string // "none" (default) | "plex"
+	CookieSecure      bool
+	Port              string
+	CacheTTL          time.Duration
+	HTTPTimeout       time.Duration
+	maintainerr       *maintainerrClient
 }
 
 func loadConfig() Config {
@@ -37,6 +38,11 @@ func loadConfig() Config {
 		}
 		return def
 	}
+	authMode := getenv("AUTH", "none")
+	if authMode != "none" && authMode != "plex" {
+		log.Printf("WARNING: AUTH=%q no reconegut — es fa servir \"none\"", authMode)
+		authMode = "none"
+	}
 	cfg := Config{
 		MaintainerrURL:    getenv("MAINTAINTERR_URL", "https://maintainerr.immaleix.casa"),
 		MaintainerrAPIKey: os.Getenv("MAINTAINTERR_API_KEY"),
@@ -44,6 +50,7 @@ func loadConfig() Config {
 		PlexMachineID:     os.Getenv("PLEX_MACHINE_ID"),
 		PlexOAuthClientID: getenv("PLEX_OAUTH_CLIENT_ID", "homeflix-farewell"),
 		PlexOwnerToken:    os.Getenv("PLEX_OWNER_TOKEN"),
+		AuthMode:          authMode,
 		CookieSecure:      getenv("COOKIE_SECURE", "true") != "false",
 		Port:              getenv("PORT", "3000"),
 		CacheTTL:          60 * time.Second,
@@ -101,7 +108,7 @@ func main() {
 	// Protected: the data.
 	mux.HandleFunc("/api/farewell", a.requireAuth(app.handleFarewell))
 
-	log.Printf("homeflix-farewell listening on :%s (maintainerr=%s, plex=%s, oauth_client=%s)",
-		cfg.Port, cfg.MaintainerrURL, cfg.PlexBaseURL, cfg.PlexOAuthClientID)
+	log.Printf("homeflix-farewell listening on :%s (maintainerr=%s, plex=%s, oauth_client=%s, auth=%s)",
+		cfg.Port, cfg.MaintainerrURL, cfg.PlexBaseURL, cfg.PlexOAuthClientID, cfg.AuthMode)
 	log.Fatal(http.ListenAndServe(":"+cfg.Port, mux))
 }

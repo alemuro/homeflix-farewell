@@ -4,3 +4,6 @@
 
 # Local env
 .env
+
+# Codegraph index
+.codegraph/

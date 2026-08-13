@@ -64,6 +64,7 @@ Clic a un pòster → s'obre el deep link directe al títol a Plex.
 | `PLEX_MACHINE_ID` | — | Opcional; si no es defineix, es resol via `/api/settings/plex/devices/servers` |
 | `PLEX_OAUTH_CLIENT_ID` | `homeflix-farewell` | Client ID estable per al flux OAuth de Plex |
 | `PLEX_OWNER_TOKEN` | — | Opcional; si no es defineix, es resol via Maintainerr (token del servidor Plex) |
+| `AUTH` | `none` | Mode d'autenticació: `none` (web pública, sense login) o `plex` (login amb Plex OAuth) |
 | `SESSION_SECRET` | aleatori per boot | Clau HMAC de la cookie de sessió (30 dies). **Cal definir-la** perquè les sessions sobrevisquin als reinicis |
 | `COOKIE_SECURE` | `true` | Cookie amb atribut `Secure` (posa-la a `false` només per HTTP local) |
 | `PORT` | `3000` | Port HTTP |
@@ -71,10 +72,15 @@ Clic a un pòster → s'obre el deep link directe al títol a Plex.
 
 ## Autenticació (Plex OAuth)
 
-La web demana login amb el compte de Plex (flux PIN d'OAuth, el mateix que
-fa servir Seerr/Overseerr). Només els usuaris del teu **Plex home / amics**
-(consultats via `GET plex.tv/api/v2/home/users` amb el token de l'owner)
-poden entrar; la llista es cacheja 1 hora.
+Amb `AUTH=plex`, la web demana login amb el compte de Plex (flux PIN d'OAuth,
+el mateix que fa servir Seerr/Overseerr). Només els usuaris del teu
+**Plex home / amics** (consultats via `GET plex.tv/api/v2/home/users` amb el
+token de l'owner) poden entrar; la llista es cacheja 1 hora. Un cop dins,
+apareix a dalt a la dreta el chip amb l'avatar i el nom d'usuari.
+
+Amb `AUTH=none` (default) la web és pública: no hi ha login ni chip.
+
+Amb `AUTH=plex`:
 
 - `GET /login` → crea un PIN a plex.tv i redirigeix a `app.plex.tv/auth#...`
 - `GET /login/status?state=...` → el frontend fa polling fins que el servidor

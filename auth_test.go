@@ -16,6 +16,7 @@ func testAuth(t *testing.T) *auth {
 		MaintainerrURL:    "https://maintainerr.immaleix.casa",
 		PlexBaseURL:       "https://plex.immaleix.casa",
 		PlexOAuthClientID: "homeflix-farewell",
+		AuthMode:          "plex",
 		CookieSecure:      false,
 		HTTPTimeout:       15 * time.Second,
 	}
@@ -107,15 +108,43 @@ func TestHandleMe(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("logged out: got %d, want 401", rec.Code)
 	}
-	// Logged in.
-	s := session{Username: "alemuro", ID: 4402932, Exp: time.Now().Add(time.Hour).Unix()}
+	// Logged in (with avatar).
+	s := session{Username: "alemuro", ID: 4402932, Exp: time.Now().Add(time.Hour).Unix(), Thumb: "https://plex.tv/api/users/4402932/avatar"}
 	val, _ := a.signSession(s)
 	req = httptest.NewRequest(http.MethodGet, "/me", nil)
 	req.AddCookie(&http.Cookie{Name: sessionCookie, Value: val})
 	rec = httptest.NewRecorder()
 	a.handleMe(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "alemuro") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "alemuro") ||
+		!strings.Contains(rec.Body.String(), `"avatar":"https://plex.tv/api/users/4402932/avatar"`) {
 		t.Fatalf("logged in: got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAuthNoneMode(t *testing.T) {
+	cfg := Config{AuthMode: "none"}
+	a := newAuth(cfg, []byte("test-secret-123"))
+
+	// requireAuth passes through without any cookie (public board).
+	h := a.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/farewell", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("none mode: got %d, want 204", rec.Code)
+	}
+
+	// /me reports the mode without requiring a session.
+	req = httptest.NewRequest(http.MethodGet, "/me", nil)
+	rec = httptest.NewRecorder()
+	a.handleMe(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("none mode /me: got %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"auth":"none"`) {
+		t.Fatalf("none mode /me: unexpected body %s", rec.Body.String())
 	}
 }
 
