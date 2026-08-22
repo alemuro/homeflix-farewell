@@ -37,6 +37,7 @@ type mediaItem struct {
 	MediaServerID string     `json:"mediaServerId"`
 	AddDate       string     `json:"addDate"`
 	ImagePath     string     `json:"image_path"`
+	SizeBytes     int64      `json:"sizeBytes"`
 	MediaData     *mediaData `json:"mediaData"`
 }
 

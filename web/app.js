@@ -153,7 +153,31 @@
     return `<div class="poster-placeholder">${esc(initial)}</div>`;
   }
 
+  function formatBytes(bytes) {
+    if (!bytes || typeof bytes !== "number" || bytes <= 0) return "";
+    const units = ["B", "KB", "MB", "GB", "TB", "PB"];
+    let val = bytes;
+    let i = 0;
+    while (val >= 1024 && i < units.length - 1) {
+      val /= 1024;
+      i++;
+    }
+    if (i === 0) return `${val} B`;
+    const formatted = val >= 100 ? val.toFixed(0) : val.toFixed(1).replace(/\.0$/, "");
+    return `${formatted} ${units[i]}`;
+  }
+
   function cardMarkup(item) {
+    const sizeStr = formatBytes(item.size);
+    let meta = "";
+    if (item.subtitle && sizeStr) {
+      meta = `${esc(item.subtitle)} · ${esc(sizeStr)}`;
+    } else if (item.subtitle) {
+      meta = esc(item.subtitle);
+    } else if (sizeStr) {
+      meta = esc(sizeStr);
+    }
+
     return `
       <a class="card" href="${esc(item.plexUrl || "#")}" target="_blank" rel="noopener">
         <div class="poster">
@@ -161,7 +185,7 @@
           <span class="card-hint">Obrir a Plex</span>
         </div>
         <h3 class="card-title">${esc(item.title)}</h3>
-        ${item.subtitle ? `<p class="card-meta">${esc(item.subtitle)}</p>` : ""}
+        ${meta ? `<p class="card-meta">${meta}</p>` : ""}
       </a>`;
   }
 

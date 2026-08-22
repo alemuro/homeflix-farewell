@@ -45,6 +45,7 @@ type FarewellItem struct {
 	Key      string `json:"key"`      // Plex rating key (mediaServerId)
 	Title    string `json:"title"`    // show/movie title
 	Subtitle string `json:"subtitle"` // "Temporada 3", empty otherwise
+	Size     int64  `json:"size"`     // deletion size in bytes
 	Type     string `json:"type"`     // movie | show | season
 	Poster   string `json:"poster"`
 	PlexURL  string `json:"plexUrl"`
@@ -207,6 +208,7 @@ func (a *farewellApp) makeItem(m mediaItem, deletion time.Time, plexBase string)
 	it := &FarewellItem{
 		Key:     md.ID,
 		Title:   md.Title,
+		Size:    m.SizeBytes,
 		Type:    md.Type,
 		Poster:  m.ImagePath,
 		PlexURL: plexBase + md.ID,

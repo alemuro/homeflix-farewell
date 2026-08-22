@@ -30,7 +30,7 @@ Clic a un pòster → s'obre el deep link directe al títol a Plex.
 | Ruta | Descripció |
 |---|---|
 | `/` | Frontend (pàgina "Comiat") |
-| `/api/farewell` | JSON amb les obres agrupades per dia d'eliminació |
+| `/api/farewell` | JSON amb les obres agrupades per dia d'eliminació (cada obra inclou el seu tamany en bytes) |
 | `/health` | Healthcheck (liveness/readiness) |
 
 ### `/api/farewell` (exemple)
@@ -46,7 +46,7 @@ Clic a un pòster → s'obre el deep link directe al títol a Plex.
       "label": "D'aqui una setmana",
       "dateLabel": "19 d'agost",
       "items": [
-        { "key": "29014", "title": "Black Mirror", "subtitle": "Temporada 6",
+        { "key": "29014", "title": "Black Mirror", "subtitle": "Temporada 6", "size": 25099823677,
           "type": "season", "poster": "https://image.tmdb.org/...", "plexUrl": "..." }
       ]
     }
