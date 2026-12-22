@@ -14,14 +14,18 @@
   "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
     {
-      "description": "Group minor and patch updates",
+      "description": "Auto-merge minor and patch dependency updates via PR (main requires PR)",
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "minor and patch updates"
+      "groupName": "minor-and-patch-updates",
+      "automerge": true,
+      "automergeType": "pr",
+      "ignoreTests": true
     },
     {
-      "description": "Group GitHub Actions updates",
+      "description": "Group GitHub Actions updates into a single PR",
       "matchManagers": ["github-actions"],
-      "groupName": "github-actions"
+      "groupName": "github-actions",
+      "automerge": false
     }
   ]
 }
